@@ -4,12 +4,29 @@ A friendly leaderboard for a group of friends who code with AI tools.
 Each person's Claude Code, Codex, Grok CLI and Antigravity CLI token totals show up on one live page,
 with a podium, streaks and badges. It is a game, not an audit.
 
+## Periods
+
+The board opens on the last 7 days by UTC date. The tabs rank by other periods:
+
+| Tab | What it counts |
+|---|---|
+| 7 days | The last 7 days by UTC date (the default). |
+| Hourly | The last 60 minutes. Telemetry only: self-reported totals have no time of day. |
+| Daily | Today, from midnight Pacific time to now. |
+| Weekly | This week, from Monday midnight Pacific time to now. |
+| Monthly | This month, from the 1st at midnight Pacific time to now. |
+
+Telemetry is kept per hour, so each hour counts on its Pacific date.
+Self-reported totals and telemetry from before hourly rows were kept
+(2026-12-07) have only a UTC date; they count on that date. A link can open a
+tab directly, for example `/?period=thisweek`.
+
 ## What gets sent and kept
 
 The board keeps **only**:
 
 - your handle (the name the owner gave you on the board),
-- the UTC date,
+- the UTC date, and the UTC hour for telemetry,
 - the tool (`claude-code`, `codex`, `grok` or `antigravity`),
 - four token counts: input, output, cache read and cache write.
 

@@ -1,8 +1,8 @@
 // Token Board Worker: telemetry intake, reporter intake, board API, admin and the page.
 import { decodeJson, decodeProtobuf, decodeLogsJson } from './otlp.js';
 import { ingestOtel, ingestReport, validateReport, cleanup, dailyChecks } from './ingest.js';
-import { computeBoard, PERIOD_DAYS } from './board.js';
-import { addDays, todayUtc } from './dates.js';
+import { computeBoard, computePacificBoard, computeHourBoard, pacificWindow, PERIOD_DAYS, PERIODS } from './board.js';
+import { addDays, todayUtc, pacificDate, pacificMidnightMs } from './dates.js';
 import { renderPage } from './page.js';
 
 export const LIMITS = {
@@ -142,13 +142,33 @@ async function handleReport(request, env, now) {
 }
 
 export async function boardData(db, period, view, now = Date.now()) {
-  const today = todayUtc(now);
-  const since = addDays(today, -(2 * Math.max(PERIOD_DAYS[period], 14)));
   const people = (await db.prepare('SELECT handle, color, created_at FROM people').all()).results ?? [];
-  const usage = (await db.prepare(`SELECT handle, date, tool, source, (input + output + cache_read + cache_write) AS total
-    FROM usage WHERE date >= ? AND date <= ?`).bind(since, addDays(today, 2)).all()).results ?? [];
-  const flags = (await db.prepare(`SELECT handle, date, kind, status FROM flags WHERE date >= ? AND status = 'open'`).bind(since).all()).results ?? [];
-  const board = computeBoard({ people, usage, flags, today, period, view });
+  const usageSince = async (since, until) => (await db.prepare(`SELECT handle, date, tool, source, (input + output + cache_read + cache_write) AS total
+    FROM usage WHERE date >= ? AND date <= ?`).bind(since, until).all()).results ?? [];
+  const flagsSince = async (since) => (await db.prepare(`SELECT handle, date, kind, status FROM flags WHERE date >= ? AND status = 'open'`).bind(since).all()).results ?? [];
+  let board;
+  if (PERIOD_DAYS[period] || period === 'hour') {
+    const today = todayUtc(now);
+    const p = period === 'hour' ? 'week' : period;
+    const since = addDays(today, -(2 * Math.max(PERIOD_DAYS[p], 14)));
+    const flags = await flagsSince(since);
+    board = computeBoard({ people, usage: await usageSince(since, addDays(today, 2)), flags, today, period: p, view });
+    if (period === 'hour') {
+      const minutes = (await db.prepare('SELECT handle, minute, tokens FROM minute_usage WHERE minute >= ?')
+        .bind(Math.floor(now / 60000) - 120).all()).results ?? [];
+      board = computeHourBoard({ people, minutes, flags, nowMs: now, view, dayBoard: board });
+    }
+  } else {
+    const today = pacificDate(now);
+    const w = pacificWindow(period, today);
+    // One UTC day of margin on each side: a Pacific day spans two UTC dates.
+    const first = [w.prevStart, addDays(today, -14)].sort()[0];
+    const since = addDays(first, -1);
+    const flags = await flagsSince(since);
+    const hours = (await db.prepare('SELECT handle, hour, tool, tokens FROM hour_usage WHERE hour >= ?')
+      .bind(Math.floor(pacificMidnightMs(since) / 3600000) - 24).all()).results ?? [];
+    board = computePacificBoard({ people, usage: await usageSince(since, addDays(today, 2)), hours, flags, today, period, view });
+  }
   board.feed = await feed(db, board, view);
   return board;
 }
@@ -204,6 +224,7 @@ async function handleAdmin(request, env, url, now) {
       db.prepare('DELETE FROM usage WHERE handle = ?').bind(h),
       db.prepare('DELETE FROM flags WHERE handle = ?').bind(h),
       db.prepare('DELETE FROM minute_usage WHERE handle = ?').bind(h),
+      db.prepare('DELETE FROM hour_usage WHERE handle = ?').bind(h),
       db.prepare('DELETE FROM people WHERE handle = ?').bind(h),
     ]);
     return json({ removed: h });
@@ -238,7 +259,7 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/api/board' && request.method === 'GET') {
       const period = url.searchParams.get('period') ?? 'week';
       const view = url.searchParams.get('view') ?? 'verified';
-      if (!PERIOD_DAYS[period]) throw new HttpError(400, 'period must be day, week or month');
+      if (!PERIODS.includes(period)) throw new HttpError(400, 'period must be one of: ' + PERIODS.join(', '));
       if (!['verified', 'all'].includes(view)) throw new HttpError(400, 'view must be verified or all');
       return json(await boardData(env.DB, period, view, now));
     }
