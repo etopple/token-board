@@ -1,0 +1,14 @@
+{
+  "name": "token-board-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "seed:local": "node scripts/seed.mjs > .seed.sql && wrangler d1 execute DB --local --file .seed.sql",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}
