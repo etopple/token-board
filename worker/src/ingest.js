@@ -2,7 +2,7 @@
 import { toContributions, nsToDate, nsToMinute, TEMPORALITY_DELTA } from './otlp.js';
 import { addDays, todayUtc, isValidDate } from './dates.js';
 
-export const TOOLS = ['claude-code', 'codex'];
+export const TOOLS = ['claude-code', 'codex', 'grok', 'antigravity'];
 export const REPORT_KEYS = ['handle', 'date', 'tool', 'input', 'output', 'cache_read', 'cache_write'];
 const COUNT_KEYS = ['input', 'output', 'cache_read', 'cache_write'];
 const MAX_COUNT = 1e13;

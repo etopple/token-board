@@ -106,7 +106,7 @@ export function computeBoard({ people, usage, flags, today, period = 'week', vie
     const badges = [];
     if (s >= 3) badges.push(`${s}-day streak`);
     if (climbers.has(handle)) badges.push('Climber');
-    if (tools.size > 1) badges.push('Codex + Claude');
+    if (tools.size > 1) badges.push('Multi-tool');
     if (p && Date.parse(p.created_at) > Date.parse(today + 'T00:00:00Z') - 6 * 86400000) badges.push('New');
     rows.push({
       handle,

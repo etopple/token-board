@@ -1,7 +1,7 @@
 # Token Board
 
 A friendly leaderboard for a group of friends who code with AI tools.
-Each person's Claude Code and Codex token totals show up on one live page,
+Each person's Claude Code, Codex, Grok CLI and Antigravity CLI token totals show up on one live page,
 with a podium, streaks and badges. It is a game, not an audit.
 
 ## What gets sent and kept
@@ -10,7 +10,7 @@ The board keeps **only**:
 
 - your handle (the name the owner gave you on the board),
 - the UTC date,
-- the tool (`claude-code` or `codex`),
+- the tool (`claude-code`, `codex`, `grok` or `antigravity`),
 - four token counts: input, output, cache read and cache write.
 
 The board **never** keeps prompts, code, model output, file paths, project or
@@ -75,6 +75,52 @@ metrics_exporter = { otlp-http = { endpoint = "https://board.example.com/v1/metr
 
 Codex reads the `[otel]` section only from the config file in your home
 folder, not from a project.
+
+### Grok CLI (verified)
+
+Grok CLI sends OTLP metrics in protobuf. Add this to `~/.grok/config.toml`
+(the board address has no path; Grok adds `/v1/metrics`):
+
+```toml
+[telemetry]
+otel_enabled = true
+otel_metrics_exporter = "otlp"
+otel_logs_exporter = "none"
+otel_protocol = "http/protobuf"
+otel_endpoint = "https://board.example.com"
+```
+
+Then give Grok your key in an environment variable:
+
+```
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer tb_your_key
+```
+
+Or, to keep the key out of your environment, set `otel_headers_helper` in the
+same `[telemetry]` section to a command that prints
+`{"Authorization":"Bearer tb_your_key"}`.
+
+The board counts the `grok_code.token.usage` counter. Grok's input count
+includes cached reads, so the board moves those to cache read. Reasoning
+tokens are already inside output.
+
+### Antigravity CLI (verified)
+
+Antigravity CLI sends token counts as OTLP log events, not metrics. Set these
+environment variables (JSON encoding; the board does not read protobuf logs):
+
+```
+ANTIGRAVITY_OTEL_ENABLED=1
+ANTIGRAVITY_OTEL_LOGS_EXPORTER=otlp
+ANTIGRAVITY_OTEL_TRACES_EXPORTER=none
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_ENDPOINT=https://board.example.com
+ANTIGRAVITY_OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer tb_your_key
+```
+
+The board reads only the `antigravity.gen_ai.usage` events at `/v1/logs` and
+drops every other log record, including prompts. Input there includes cache
+reads and cache writes, so the board moves those out of input.
 
 ## Verified and unverified
 
