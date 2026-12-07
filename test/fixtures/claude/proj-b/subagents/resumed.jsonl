@@ -1,0 +1,2 @@
+{"type":"assistant","timestamp":"2026-12-05T10:00:05.000Z","requestId":"req_1","message":{"id":"msg_A","role":"assistant","content":[],"usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}}}
+{"type":"assistant","timestamp":"2026-12-05T11:00:00.000Z","requestId":"req_9","message":{"id":"msg_D","role":"assistant","content":[],"usage":{"input_tokens":7,"output_tokens":3,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}

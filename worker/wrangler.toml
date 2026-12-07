@@ -1,0 +1,28 @@
+name = "token-board"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# A daily job removes old de-duplication rows and runs the mismatch checks.
+[triggers]
+crons = ["17 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "token-board"
+# Replace with the id that `wrangler d1 create token-board` prints.
+# The deploy workflow writes it from the D1_DATABASE_ID repository variable.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# Link shown in the page footer. Leave empty to hide it.
+REPO_URL = ""
+# A day above this total is held from ranking until the owner clears it.
+MAX_TOKENS_PER_DAY = "5000000000"
+# A minute above this total is held the same way.
+MAX_TOKENS_PER_MINUTE = "60000000"
+# Telemetry and reporter totals that differ by more than this share get a flag.
+MISMATCH_RATIO = "0.25"
+MISMATCH_MIN_TOKENS = "1000000"
+
+# ADMIN_SECRET is a secret: `wrangler secret put ADMIN_SECRET`. Never put it here.
