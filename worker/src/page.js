@@ -55,6 +55,7 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
   .up{color:var(--good)} .down{color:var(--hot)}
   svg.spark{width:100%;height:28px;display:block;margin-top:6px}
   .grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin-top:22px}
+  .grid2>*{min-width:0}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
   .card h2{margin:0 0 10px;font-size:15px}
   .feed div{padding:7px 0;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
