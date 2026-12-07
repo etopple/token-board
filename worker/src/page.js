@@ -67,9 +67,13 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
   .live.off{color:var(--muted)}
   .empty{padding:28px;text-align:center;color:var(--muted)}
   .note{color:var(--muted);font-size:13px;margin-top:10px}
+  .period{color:var(--muted);font-size:13px;margin:-8px 0 14px}
+  .period b{color:var(--text);font-weight:650}
   a{color:var(--accent)}
   @media (max-width:720px){
     .stats{grid-template-columns:repeat(2,1fr)}
+    .controls,.tabs{width:100%}
+    .tabs button{flex:1;padding:8px 4px;font-size:14px}
     .row{grid-template-columns:30px 1.5fr 1fr 70px}
     .row .delta,.row.head .dh{display:none}
     .grid2{grid-template-columns:1fr}
@@ -90,10 +94,12 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
         <button data-v="verified" class="on">Verified</button>
         <button data-v="all">All</button>
       </div>
-      <div class="tabs" id="tabs">
-        <button data-p="day">Today</button>
+      <div class="tabs" id="tabs" title="Rank by period">
         <button data-p="week" class="on">7 days</button>
-        <button data-p="month">30 days</button>
+        <button data-p="hour">Hourly</button>
+        <button data-p="today">Daily</button>
+        <button data-p="thisweek">Weekly</button>
+        <button data-p="thismonth">Monthly</button>
       </div>
     </div>
   </header>
@@ -105,6 +111,7 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
     <div class="stat"><small>Biggest single day</small><b id="sBig">-</b></div>
   </div>
 
+  <div class="period" id="periodNote"></div>
   <div class="podium" id="podium"></div>
   <div class="board" id="board"><div class="empty">Loading...</div></div>
   <div class="note" id="viewNote"></div>
@@ -117,7 +124,7 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
     <div class="card">
       <h2>What gets reported</h2>
       <ul class="priv">
-        <li><b>Kept:</b> your handle, the UTC date, the tool (Claude Code, Codex, Grok or Antigravity) and token counts (input, output, cache read, cache write).</li>
+        <li><b>Kept:</b> your handle, the UTC date and hour, the tool (Claude Code, Codex, Grok or Antigravity) and token counts (input, output, cache read, cache write).</li>
         <li><b>Never kept:</b> prompts, code, file or project names, repos, email, account or session ids, costs.</li>
         <li><b>Verified</b> rows come from the tool's own telemetry. <b>Unverified</b> rows come from the log reporter.</li>
         <li>The code is open source.${repo ? ` <a href="${esc(repo)}">Read it before you join.</a>` : ''}</li>
@@ -133,7 +140,18 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS=Authorization=Bearer &lt;your key&gt;</pre>
 
 <script>
 (function(){
-  var state = { period: 'week', view: 'verified' };
+  var PERIODS = { week: 1, hour: 1, today: 1, thisweek: 1, thismonth: 1 };
+  var q = new URLSearchParams(location.search);
+  var state = { period: PERIODS[q.get('period')] ? q.get('period') : 'week', view: q.get('view') === 'all' ? 'all' : 'verified' };
+  var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var md = function(d){ return d ? MON[Number(d.slice(5,7))-1] + ' ' + Number(d.slice(8,10)) : ''; };
+  function periodText(d){
+    if (d.period === 'hour') return '<b>Hourly:</b> the last 60 minutes, from telemetry only. Self-reported totals have no time of day, so they are not in this view.';
+    if (d.period === 'today') return '<b>Daily:</b> today, ' + md(d.today) + ', from midnight Pacific time to now.';
+    if (d.period === 'thisweek') return '<b>Weekly:</b> this week, Monday ' + md(d.start) + ' to now, Pacific time.';
+    if (d.period === 'thismonth') return '<b>Monthly:</b> this month, ' + md(d.start) + ' to now, Pacific time.';
+    return '<b>7 days:</b> the last 7 days by UTC date, ' + md(d.start) + ' to ' + md(d.today) + '.';
+  }
   var esc = function(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var fmt = function(n){ n = Number(n)||0; if (n >= 1e9) return (n/1e9).toFixed(2)+'B'; if (n >= 1e6) return (n/1e6).toFixed(1)+'M'; if (n >= 1e3) return (n/1e3).toFixed(0)+'K'; return String(n); };
   var color = function(c){ return /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#8a93a8'; };
@@ -151,6 +169,7 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS=Authorization=Bearer &lt;your key&gt;</pre>
     return out.join('');
   }
   function render(d){
+    document.getElementById('periodNote').innerHTML = periodText(d);
     document.getElementById('sTotal').textContent = fmt(d.stats.total);
     document.getElementById('sPeople').textContent = d.stats.builders;
     var ls = d.stats.longestStreak; document.getElementById('sStreak').textContent = ls.handle ? ls.days + ' days · ' + ls.handle : '-';
@@ -198,8 +217,12 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS=Authorization=Bearer &lt;your key&gt;</pre>
   function wire(id, attr, key){
     document.getElementById(id).onclick = function(e){ var b = e.target.closest('button'); if (!b) return;
       document.querySelectorAll('#'+id+' button').forEach(function(x){ x.classList.toggle('on', x === b); });
-      state[key] = b.dataset[attr]; load(); };
+      state[key] = b.dataset[attr];
+      try { var u = new URL(location.href); u.searchParams.set(key, state[key]); history.replaceState(null, '', u); } catch (_) {}
+      load(); };
   }
+  function mark(id, attr, val){ document.querySelectorAll('#'+id+' button').forEach(function(x){ x.classList.toggle('on', x.dataset[attr] === val); }); }
+  mark('tabs', 'p', state.period); mark('view', 'v', state.view);
   wire('tabs', 'p', 'period'); wire('view', 'v', 'view');
   load(); setInterval(load, 30000);
 })();

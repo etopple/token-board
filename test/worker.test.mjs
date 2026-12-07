@@ -246,3 +246,31 @@ test('page is served', async () => {
   assert.equal(r.status, 200);
   assert.match(await r.text(), /Token Board/);
 });
+
+test('board periods: hourly, Pacific daily, weekly and monthly; no period stays the 7-day view', async () => {
+  const s = await setup();
+  const kr = await s.addPerson('riley');
+  const ks = await s.addPerson('sam');
+  // NOW is 2026-12-06 12:00 UTC = Sunday 4 AM Pacific. The week began Monday 11-30.
+  await s.otel(kr, claudeJson({ startMs: T('2026-12-06T04:59:00Z'), endMs: T('2026-12-06T05:00:00Z'), counts: { input: 100 } })); // Dec 5, 9 PM Pacific
+  await s.otel(kr, claudeJson({ startMs: T('2026-12-06T10:59:00Z'), endMs: T('2026-12-06T11:00:30Z'), counts: { input: 7 } }));  // Dec 6, 3 AM Pacific; 60 min ago
+  await s.otel(ks, claudeJson({ startMs: T('2026-12-06T11:30:00Z'), endMs: T('2026-12-06T11:31:00Z'), counts: { input: 50 } }));
+  await s.report(ks, [rep('sam', '2026-12-04', 'codex', 500)]);
+  assert.deepEqual(s.DB.raw.prepare('SELECT handle, hour, tool, tokens FROM hour_usage ORDER BY handle, hour').all().map((r) => [r.handle, r.hour, r.tokens]),
+    [['riley', T('2026-12-06T05:00:00Z') / 3600000, 100], ['riley', T('2026-12-06T11:00:00Z') / 3600000, 7], ['sam', T('2026-12-06T11:00:00Z') / 3600000, 50]]);
+  const get = async (q) => (await (await s.call('GET', '/api/board' + q)).json());
+  const rows = (b) => b.rows.map((r) => [r.handle, r.total]);
+  const def = await get('');
+  assert.equal(def.period, 'week');
+  assert.deepEqual(rows(def), [['riley', 107], ['sam', 50]]);
+  assert.deepEqual(rows(await get('?period=hour')), [['sam', 50]]);
+  const today = await get('?period=today');
+  assert.equal(today.today, '2026-12-06');
+  assert.deepEqual(rows(today), [['sam', 50], ['riley', 7]]);
+  const week = await get('?period=thisweek');
+  assert.equal(week.start, '2026-11-30');
+  assert.deepEqual(rows(week), [['riley', 107], ['sam', 50]]);
+  assert.deepEqual(rows(await get('?period=thisweek&view=all')), [['sam', 550], ['riley', 107]]);
+  assert.deepEqual(rows(await get('?period=thismonth')), [['riley', 107], ['sam', 50]]);
+  assert.equal((await s.call('GET', '/api/board?period=year')).status, 400);
+});

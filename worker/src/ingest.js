@@ -28,6 +28,7 @@ export async function ingestOtel(db, handle, rawPoints, env = {}, now = Date.now
   const contribs = await toContributions(rawPoints, handle);
   const byDayTool = new Map();   // "date|tool" -> counts
   const byMinute = new Map();    // minute -> tokens
+  const byHourTool = new Map();  // "hour|tool" -> net tokens
   let accepted = 0, duplicate = 0, rejected = 0;
 
   for (const c of contribs) {
@@ -56,6 +57,11 @@ export async function ingestOtel(db, handle, rawPoints, env = {}, now = Date.now
     const row = byDayTool.get(key) ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 };
     for (const [field, sign] of Object.entries(c.fieldMap)) row[field] += sign * delta;
     byDayTool.set(key, row);
+    const net = Object.values(c.fieldMap).reduce((a, b) => a + b, 0) * delta;
+    if (net !== 0) {
+      const hk = Math.floor(nsToMinute(c.time) / 60) + '|' + c.tool;
+      byHourTool.set(hk, (byHourTool.get(hk) ?? 0) + net);
+    }
     if (c.fieldMap.input !== -1) { // a moved-out cache count is not new tokens
       const minute = nsToMinute(c.time);
       byMinute.set(minute, (byMinute.get(minute) ?? 0) + delta);
@@ -72,6 +78,13 @@ export async function ingestOtel(db, handle, rawPoints, env = {}, now = Date.now
         cache_read = MAX(0, cache_read + excluded.cache_read), cache_write = MAX(0, cache_write + excluded.cache_write),
         updated_at = excluded.updated_at`)
       .bind(handle, date, tool, r.input, r.output, r.cache_read, r.cache_write, ts).run();
+  }
+
+  for (const [key, tokens] of byHourTool) {
+    const [hour, tool] = key.split('|');
+    await db.prepare(`INSERT INTO hour_usage (handle, hour, tool, tokens) VALUES (?, ?, ?, ?)
+      ON CONFLICT (handle, hour, tool) DO UPDATE SET tokens = tokens + excluded.tokens`)
+      .bind(handle, Number(hour), tool, tokens).run();
   }
 
   for (const [minute, tokens] of byMinute) {
@@ -181,6 +194,7 @@ async function raiseFlag(db, handle, date, kind, detail, now) {
 export async function cleanup(db, now = Date.now()) {
   await db.prepare('DELETE FROM otel_points WHERE seen_at < ?').bind(now - 3 * 86400000).run();
   await db.prepare('DELETE FROM minute_usage WHERE minute < ?').bind(Math.floor(now / 60000) - 3 * 1440).run();
+  await db.prepare('DELETE FROM hour_usage WHERE hour < ?').bind(Math.floor(now / 3600000) - 70 * 24).run();
   await db.prepare('DELETE FROM rate_limits WHERE window < ?').bind(Math.floor(now / 60000) - 60).run();
 }
 

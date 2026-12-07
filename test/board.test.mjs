@@ -80,3 +80,58 @@ test('all view: telemetry wins over the reporter for the same day and tool', () 
   assert.equal(ver.rows[0].total, 100);
   assert.equal(ver.rows[0].unverified, false);
 });
+
+// ---------- Pacific periods and the last 60 minutes ----------
+import { pacificDays, pacificWindow, computePacificBoard, computeHourBoard } from '../worker/src/board.js';
+import { pacificMidnightMs, pacificDate, weekStart } from '../worker/src/dates.js';
+
+test('Pacific dates: midnight in winter and summer, Monday weeks, calendar windows', () => {
+  assert.equal(new Date(pacificMidnightMs('2026-12-07')).toISOString(), '2026-12-07T08:00:00.000Z');
+  assert.equal(new Date(pacificMidnightMs('2026-07-01')).toISOString(), '2026-07-01T07:00:00.000Z');
+  assert.equal(pacificDate(Date.parse('2026-12-07T07:59:00Z')), '2026-12-06');
+  assert.equal(weekStart('2026-12-07'), '2026-12-07');
+  assert.equal(weekStart('2026-12-06'), '2026-11-30');
+  assert.deepEqual(pacificWindow('thismonth', '2026-12-07'), { start: '2026-12-01', prevStart: '2026-11-01', prevEnd: '2026-11-30' });
+  assert.deepEqual(pacificWindow('thisweek', '2026-12-09'), { start: '2026-12-07', prevStart: '2026-11-30', prevEnd: '2026-12-06' });
+  assert.deepEqual(pacificWindow('today', '2026-12-01'), { start: '2026-12-01', prevStart: '2026-11-30', prevEnd: '2026-11-30' });
+});
+
+test('pacificDays: hours count on their Pacific date, day tokens with no hour rows on their own date', () => {
+  const H = (iso) => Date.parse(iso) / 3600000;
+  const usage = [u('riley', '2026-12-06', 100), u('riley', '2026-12-04', 40, 'codex', 'reporter')];
+  const hours = [{ handle: 'riley', hour: H('2026-12-06T03:00:00Z'), tool: 'claude-code', tokens: 30 }];
+  const days = pacificDays(usage, hours, [], 'verified').get('riley');
+  assert.equal(days.get('2026-12-05').total, 30);  // 7 PM Pacific on the 5th
+  assert.equal(days.get('2026-12-06').total, 70);  // the rest of the UTC day, with no hour rows
+  assert.equal(days.has('2026-12-04'), false);     // self-reported: not in the verified view
+  const all = pacificDays(usage, hours, [], 'all').get('riley');
+  assert.equal(all.get('2026-12-04').total, 40);
+  assert.equal(all.get('2026-12-04').unverified, true);
+});
+
+test('computePacificBoard: today, this week and this month rank differently', () => {
+  const H = (iso) => Date.parse(iso) / 3600000;
+  const usage = [u('riley', '2026-12-07', 500), u('sam', '2026-12-08', 50), u('sam', '2026-12-02', 300)];
+  const hours = [
+    { handle: 'riley', hour: H('2026-12-07T10:00:00Z'), tool: 'claude-code', tokens: 500 }, // Dec 7, 2 AM Pacific
+    { handle: 'sam', hour: H('2026-12-08T09:00:00Z'), tool: 'claude-code', tokens: 50 },    // Dec 8, 1 AM Pacific
+    { handle: 'sam', hour: H('2026-12-02T20:00:00Z'), tool: 'claude-code', tokens: 300 },
+  ];
+  const b = (period) => computePacificBoard({ people, usage, hours, flags: [], today: '2026-12-08', period }).rows.map((r) => [r.handle, r.total]);
+  assert.deepEqual(b('today'), [['sam', 50]]);
+  assert.deepEqual(b('thisweek'), [['riley', 500], ['sam', 50]]);
+  assert.deepEqual(b('thismonth'), [['riley', 500], ['sam', 350]]);
+});
+
+test('computeHourBoard: the last 60 minutes, against the 60 before', () => {
+  const nowMs = Date.parse('2026-12-06T12:00:30Z'), m = Math.floor(nowMs / 60000);
+  const minutes = [
+    { handle: 'riley', minute: m, tokens: 10 }, { handle: 'riley', minute: m - 59, tokens: 5 }, { handle: 'riley', minute: m - 60, tokens: 1000 },
+    { handle: 'sam', minute: m - 30, tokens: 100 },
+  ];
+  const b = computeHourBoard({ people, minutes, flags: [], nowMs });
+  assert.deepEqual(b.rows.map((r) => [r.handle, r.total, r.prevTotal, r.rankChange]), [['sam', 100, 0, null], ['riley', 15, 1000, -1]]);
+  assert.equal(b.rows[1].series.reduce((a, x) => a + x, 0), 15);
+  const held = computeHourBoard({ people, minutes, flags: [{ handle: 'sam', date: '2026-12-06', kind: 'ceiling_minute', status: 'open' }], nowMs });
+  assert.deepEqual(held.rows.map((r) => r.handle), ['riley']);
+});
