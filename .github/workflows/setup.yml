@@ -50,7 +50,15 @@ jobs:
           NEW: ${{ inputs.new_admin_secret }}
         run: |
           set -euo pipefail
-          has="$(npx wrangler secret list --format json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const l=JSON.parse(s.slice(s.indexOf("[")));process.stdout.write(l.some(x=>x.name==="ADMIN_SECRET")?"yes":"no")}catch{process.stdout.write("no")}})')"
+          if list="$(npx wrangler secret list --format json 2>/dev/null)"; then
+            has="$(printf '%s' "$list" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const l=JSON.parse(s.slice(s.indexOf("[")));process.stdout.write(l.some(x=>x.name==="ADMIN_SECRET")?"yes":"no")})')"
+          else
+            has="unknown"
+          fi
+          if [ "$has" != "yes" ] && [ "$has" != "no" ] && [ -z "$ADMIN_SECRET_IN" ] && [ "$NEW" != "true" ]; then
+            echo "::error::Could not read the Worker secrets. Nothing changed."
+            exit 1
+          fi
           if [ -n "$ADMIN_SECRET_IN" ]; then
             printf '%s' "$ADMIN_SECRET_IN" | npx wrangler secret put ADMIN_SECRET >/dev/null
             echo "ADMIN_SECRET set from the ADMIN_SECRET repository secret."
