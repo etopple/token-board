@@ -1,7 +1,9 @@
 name: Deploy
 # Deploys the Worker when main changes.
 # It stays skipped until the owner adds the CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID secrets and the D1_DATABASE_ID variable.
+# CLOUDFLARE_ACCOUNT_ID secrets. Run the Setup workflow once before the
+# first deploy. The D1_DATABASE_ID variable is optional: without it the
+# job finds the database named token-board.
 on:
   push:
     branches: [main]
@@ -21,13 +23,12 @@ jobs:
         env:
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DBID: ${{ vars.D1_DATABASE_ID }}
         run: |
-          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ] && [ -n "$DBID" ]; then
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Deploy skipped: Cloudflare secrets or D1_DATABASE_ID are not set."
+            echo "::notice::Deploy skipped: the Cloudflare secrets are not set."
           fi
   deploy:
     needs: check
@@ -49,6 +50,8 @@ jobs:
         working-directory: .
       - run: npm ci
       - name: Set the database id
-        run: sed -i "s/00000000-0000-0000-0000-000000000000/${D1_DATABASE_ID}/" wrangler.toml
+        run: |
+          id="${D1_DATABASE_ID:-$(bash ../.github/scripts/d1-id.sh --create)}"
+          sed -i "s/00000000-0000-0000-0000-000000000000/${id}/" wrangler.toml
       - run: npx wrangler d1 migrations apply DB --remote
       - run: npx wrangler deploy

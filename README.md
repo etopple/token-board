@@ -182,15 +182,23 @@ the page footer) and the ceilings.
 ### Deploy from GitHub
 
 `.github/workflows/deploy.yml` deploys on every push to `main`. It is skipped
-until you add these in the repository settings:
+until you add these repository secrets:
 
-- secret `CLOUDFLARE_API_TOKEN`: a token with "Workers Scripts: Edit" and
-  "D1: Edit" on your account only,
-- secret `CLOUDFLARE_ACCOUNT_ID`,
-- variable `D1_DATABASE_ID`: the id from `wrangler d1 create`.
+- `CLOUDFLARE_API_TOKEN`: a token with "Workers Scripts: Edit" and "D1: Edit"
+  on your account only,
+- `CLOUDFLARE_ACCOUNT_ID`.
 
-Set `ADMIN_SECRET` once with `wrangler secret put`; the workflow does not
-touch it.
+Then run the **Setup** workflow once (Actions > Setup > Run workflow). It
+makes the `token-board` D1 database (or reuses it), applies the migrations,
+deploys the Worker and sets `ADMIN_SECRET`:
+
+- If a repository secret `ADMIN_SECRET` exists, Setup uses it. Keep your own
+  copy, then you can delete the repository secret.
+- If not, Setup makes a random one that is kept only as a Worker secret. Run
+  Setup again with "Make a new ADMIN_SECRET" ticked to replace it.
+
+The deploy job finds the database by name. The `D1_DATABASE_ID` repository
+variable is optional and overrides that.
 
 ### Admin
 
