@@ -104,3 +104,52 @@ export function toProtobuf(obj) {
   }
   return new Uint8Array(out);
 }
+
+// Grok CLI: a delta sum named grok_code.token.usage, attribute "type".
+export function grokJson({ startMs, endMs, counts }) {
+  return {
+    resourceMetrics: [{
+      resource: { attributes: [{ key: 'service.name', value: s('grok-cli') }, { key: 'host.name', value: s(PRIVATE_VALUES.host) }] },
+      scopeMetrics: [{
+        scope: { name: 'grok_code' },
+        metrics: [{ name: 'grok_code.token.usage', unit: 'tokens', sum: { aggregationTemporality: 1, isMonotonic: true,
+          dataPoints: Object.entries(counts).map(([type, v]) => ({
+            attributes: [
+              { key: 'user.email', value: s(PRIVATE_VALUES.email) },
+              { key: 'user.id', value: s(PRIVATE_VALUES.userId) },
+              { key: 'session.id', value: s(PRIVATE_VALUES.session) },
+              { key: 'model', value: s('example-model') },
+              { key: 'type', value: s(type) },
+            ],
+            startTimeUnixNano: msToNs(startMs), timeUnixNano: msToNs(endMs), asDouble: v })) } }],
+      }],
+    }],
+  };
+}
+
+// Antigravity CLI: OTLP logs. Token counts are string attributes on an
+// "antigravity.gen_ai.usage" event; other events in the same export are dropped.
+export function agyLogsJson({ timeMs, responseId = 'resp-1', counts }) {
+  const usage = [
+    { key: 'event.name', value: s('antigravity.gen_ai.usage') },
+    { key: 'gen_ai.conversation.id', value: s(PRIVATE_VALUES.session) },
+    { key: 'antigravity.trajectory_id', value: s(PRIVATE_VALUES.account) },
+    { key: 'antigravity.generator.index', value: s('0') },
+    { key: 'gen_ai.request.model', value: s('example-model') },
+    { key: 'gen_ai.response.id', value: s(responseId) },
+    ...Object.entries(counts).map(([k, v]) => ({ key: k, value: s(String(v)) })),
+  ];
+  return {
+    resourceLogs: [{
+      resource: { attributes: [{ key: 'service.name', value: s('antigravity-cli') }, { key: 'host.name', value: s(PRIVATE_VALUES.host) }, { key: 'user.email', value: s(PRIVATE_VALUES.email) }] },
+      scopeLogs: [{
+        scope: { name: 'antigravity' },
+        logRecords: [
+          { timeUnixNano: msToNs(timeMs), observedTimeUnixNano: msToNs(timeMs), body: s('antigravity.user_prompt'),
+            attributes: [{ key: 'event.name', value: s('antigravity.user_prompt') }, { key: 'prompt', value: s(PRIVATE_VALUES.repo) }] },
+          { timeUnixNano: msToNs(timeMs), observedTimeUnixNano: msToNs(timeMs), body: s('antigravity.gen_ai.usage'), attributes: usage },
+        ],
+      }],
+    }],
+  };
+}

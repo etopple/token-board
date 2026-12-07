@@ -117,7 +117,7 @@ export function renderPage({ repoUrl = '', boardUrl = '' } = {}) {
     <div class="card">
       <h2>What gets reported</h2>
       <ul class="priv">
-        <li><b>Kept:</b> your handle, the UTC date, the tool (Claude Code or Codex) and token counts (input, output, cache read, cache write).</li>
+        <li><b>Kept:</b> your handle, the UTC date, the tool (Claude Code, Codex, Grok or Antigravity) and token counts (input, output, cache read, cache write).</li>
         <li><b>Never kept:</b> prompts, code, file or project names, repos, email, account or session ids, costs.</li>
         <li><b>Verified</b> rows come from the tool's own telemetry. <b>Unverified</b> rows come from the log reporter.</li>
         <li>The code is open source.${repo ? ` <a href="${esc(repo)}">Read it before you join.</a>` : ''}</li>
@@ -137,7 +137,7 @@ OTEL_EXPORTER_OTLP_METRICS_HEADERS=Authorization=Bearer &lt;your key&gt;</pre>
   var esc = function(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var fmt = function(n){ n = Number(n)||0; if (n >= 1e9) return (n/1e9).toFixed(2)+'B'; if (n >= 1e6) return (n/1e6).toFixed(1)+'M'; if (n >= 1e3) return (n/1e3).toFixed(0)+'K'; return String(n); };
   var color = function(c){ return /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#8a93a8'; };
-  var TOOL = { 'claude-code': 'Claude Code', 'codex': 'Codex' };
+  var TOOL = { 'claude-code': 'Claude Code', 'codex': 'Codex', 'grok': 'Grok', 'antigravity': 'Antigravity' };
   function spark(vals, c){
     var w = 200, h = 28, mx = Math.max.apply(null, vals.concat([1]));
     var pts = vals.map(function(v,i){ return (i/Math.max(1, vals.length-1))*w + ',' + (h-2-(v/mx)*(h-4)); }).join(' ');

@@ -53,7 +53,7 @@ test('badges: streak, Climber, multi-tool and New', () => {
   assert.ok(by.dev.badges.includes('Climber'));
   assert.ok(by.sam.badges.includes('Climber'));
   assert.ok(!by.riley.badges.includes('Climber'));
-  assert.ok(by.sam.badges.includes('Codex + Claude'));
+  assert.ok(by.sam.badges.includes('Multi-tool'));
   assert.ok(by.sam.badges.includes('New'));
   assert.ok(by.riley.badges.includes('14-day streak'));
   assert.equal(by.dev.rankChange, 1);

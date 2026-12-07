@@ -1,5 +1,5 @@
 // Token Board Worker: telemetry intake, reporter intake, board API, admin and the page.
-import { decodeJson, decodeProtobuf } from './otlp.js';
+import { decodeJson, decodeProtobuf, decodeLogsJson } from './otlp.js';
 import { ingestOtel, ingestReport, validateReport, cleanup, dailyChecks } from './ingest.js';
 import { computeBoard, PERIOD_DAYS } from './board.js';
 import { addDays, todayUtc } from './dates.js';
@@ -109,6 +109,21 @@ async function handleMetrics(request, env, now) {
   return new Response(new Uint8Array(), { status: 200, headers: { 'content-type': 'application/x-protobuf' } });
 }
 
+// OTLP logs: only token events (see TOKEN_LOG_EVENTS) count; every other
+// record and every attribute is dropped. JSON encoding only.
+async function handleLogs(request, env, now) {
+  const handle = await authPerson(request, env, now);
+  if (await overLimit(env.DB, 'otel', handle, LIMITS.otelPerMinute, now)) throw new HttpError(429, 'too many requests');
+  const body = await readBody(request, LIMITS.otelBytes);
+  const ct = (request.headers.get('content-type') ?? '').toLowerCase();
+  if (!ct.includes('json')) throw new HttpError(415, 'logs: use application/json (http/json)');
+  let points;
+  try { points = decodeLogsJson(JSON.parse(new TextDecoder().decode(body))); }
+  catch { throw new HttpError(400, 'could not read the OTLP logs body'); }
+  await ingestOtel(env.DB, handle, points, env, now);
+  return json({});
+}
+
 async function handleReport(request, env, now) {
   const handle = await authPerson(request, env, now);
   if (await overLimit(env.DB, 'report', handle, LIMITS.reportPerMinute, now)) throw new HttpError(429, 'too many requests');
@@ -211,6 +226,10 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/v1/metrics') {
       if (request.method !== 'POST') throw new HttpError(405, 'POST only');
       return await handleMetrics(request, env, now);
+    }
+    if (url.pathname === '/v1/logs') {
+      if (request.method !== 'POST') throw new HttpError(405, 'POST only');
+      return await handleLogs(request, env, now);
     }
     if (url.pathname === '/api/report') {
       if (request.method !== 'POST') throw new HttpError(405, 'POST only');

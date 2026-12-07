@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1, dumpAll } from './helpers/d1.mjs';
-import { claudeJson, codexJson, toProtobuf, PRIVATE_VALUES } from './helpers/otlp.mjs';
+import { claudeJson, codexJson, grokJson, agyLogsJson, toProtobuf, msToNs, PRIVATE_VALUES } from './helpers/otlp.mjs';
 import { handle as route } from '../worker/src/index.js';
 import { decodeJson, decodeProtobuf } from '../worker/src/otlp.js';
 
@@ -23,11 +23,14 @@ async function setup() {
     body: proto ? toProtobuf(obj) : JSON.stringify(obj),
     headers: { authorization: 'Bearer ' + key, 'content-type': proto ? 'application/x-protobuf' : 'application/json' },
   });
+  const logs = (key, obj, { ct = 'application/json', now = NOW } = {}) => call('POST', '/v1/logs', {
+    now, body: JSON.stringify(obj), headers: { authorization: 'Bearer ' + key, 'content-type': ct },
+  });
   const report = (key, lines, now = NOW) => call('POST', '/api/report', {
     now, body: lines.map((l) => JSON.stringify(l)).join('\n'), headers: { authorization: 'Bearer ' + key, 'content-type': 'application/x-ndjson' },
   });
   const usage = (h) => DB.raw.prepare('SELECT date, tool, source, input, output, cache_read, cache_write FROM usage WHERE handle = ? ORDER BY date, tool, source').all(h).map((r) => ({ ...r }));
-  return { DB, env, call, addPerson, otel, report, usage };
+  return { DB, env, call, addPerson, otel, logs, report, usage };
 }
 
 const T = (iso) => Date.parse(iso);
@@ -71,6 +74,38 @@ test('telemetry: Codex histogram moves cached input out of input', async () => {
   assert.deepEqual(s.usage('sam'), [{ date: '2026-12-06', tool: 'codex', source: 'otel', input: 18162, output: 5, cache_read: 7552, cache_write: 0 }]);
 });
 
+test('telemetry: Grok (protobuf) moves cached reads out of input and ignores reasoning', async () => {
+  const s = await setup();
+  const key = await s.addPerson('kai');
+  const body = grokJson({ startMs: T('2026-12-06T08:00:00Z'), endMs: T('2026-12-06T08:00:10Z'),
+    counts: { input: 28715, output: 140, reasoning: 139, cache_read: 1664 } });
+  assert.equal((await s.otel(key, body, { proto: true })).status, 200);
+  assert.equal((await s.otel(key, body, { proto: true })).status, 200); // replay
+  assert.deepEqual(s.usage('kai'), [{ date: '2026-12-06', tool: 'grok', source: 'otel', input: 27051, output: 140, cache_read: 1664, cache_write: 0 }]);
+});
+
+test('telemetry: Antigravity OTLP logs count only usage events, once each', async () => {
+  const s = await setup();
+  const key = await s.addPerson('lee');
+  const body = agyLogsJson({ timeMs: T('2026-12-06T07:00:00Z'), counts: {
+    'gen_ai.usage.input_tokens': 10959, 'gen_ai.usage.output_tokens': 23,
+    'gen_ai.usage.cache_read.input_tokens': 900, 'gen_ai.usage.cache_creation.input_tokens': 59,
+    'antigravity.usage.thinking_output_tokens': 21, 'antigravity.usage.response_output_tokens': 2 } });
+  assert.equal((await s.logs(key, body)).status, 200);
+  assert.equal((await s.logs(key, body)).status, 200); // replay
+  assert.deepEqual(s.usage('lee'), [{ date: '2026-12-06', tool: 'antigravity', source: 'otel', input: 10000, output: 23, cache_read: 900, cache_write: 59 }]);
+  await s.logs(key, agyLogsJson({ timeMs: T('2026-12-06T07:00:05Z'), responseId: 'resp-2', counts: { 'gen_ai.usage.input_tokens': 5, 'gen_ai.usage.output_tokens': 1 } }));
+  assert.equal(s.usage('lee')[0].input, 10005);
+  assert.equal((await s.logs(key, body, { ct: 'application/x-protobuf' })).status, 415);
+  const noKey = await s.call('POST', '/v1/logs', { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  assert.equal(noKey.status, 401);
+  // A metric with the event's name sent to /v1/metrics does not count.
+  const fake = { resourceMetrics: [{ resource: { attributes: [] }, scopeMetrics: [{ scope: { name: 'x' }, metrics: [{ name: 'antigravity.gen_ai.usage',
+    sum: { aggregationTemporality: 1, dataPoints: [{ attributes: [{ key: '_type', value: { stringValue: 'input' } }], startTimeUnixNano: '0', timeUnixNano: msToNs(T('2026-12-06T07:10:00Z')), asDouble: 999 }] } }] }] }] };
+  await s.otel(key, fake);
+  assert.equal(s.usage('lee')[0].input, 10005);
+});
+
 test('privacy: only handle, date, tool and token counts are stored', async () => {
   const s = await setup();
   const key = await s.addPerson('riley');
@@ -78,10 +113,12 @@ test('privacy: only handle, date, tool and token counts are stored', async () =>
   await s.otel(key, body);
   await s.otel(key, body, { proto: true });
   await s.otel(key, codexJson({ startMs: T('2026-12-06T09:00:00Z'), endMs: T('2026-12-06T09:00:30Z'), counts: { input: 9, output: 1 } }));
+  await s.otel(key, grokJson({ startMs: T('2026-12-06T08:00:00Z'), endMs: T('2026-12-06T08:00:10Z'), counts: { input: 9, output: 1 } }), { proto: true });
+  await s.logs(key, agyLogsJson({ timeMs: T('2026-12-06T07:00:00Z'), counts: { 'gen_ai.usage.input_tokens': 9, 'gen_ai.usage.output_tokens': 1 } }));
   const all = dumpAll(s.DB);
   const text = JSON.stringify(all);
   for (const v of Object.values(PRIVATE_VALUES)) assert.ok(!text.includes(v), `stored data must not contain ${v}`);
-  for (const bad of ['example-model', 'vscode', 'claude-code"', 'codex_cli', 'service.name', 'USD']) {
+  for (const bad of ['example-model', 'vscode', 'claude-code"', 'codex_cli', 'grok-cli', 'antigravity-cli', 'resp-1', 'service.name', 'USD']) {
     if (bad === 'claude-code"') continue; // the tool name is allowed
     assert.ok(!text.includes(bad), `stored data must not contain ${bad}`);
   }

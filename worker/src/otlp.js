@@ -27,7 +27,47 @@ export const TOKEN_METRICS = {
       cache_write_input: { cache_write: 1, input: -1 },
     },
   },
+  'grok_code.token.usage': {
+    tool: 'grok',
+    typeAttr: 'type',
+    // Grok "input" includes cached reads, and "output" includes reasoning
+    // (checked against `grok usage`), so move cached reads out of input and
+    // ignore "reasoning".
+    fields: {
+      input: { input: 1 },
+      output: { output: 1 },
+      cache_read: { cache_read: 1, input: -1 },
+    },
+  },
 };
+
+// OTLP log events that carry token counts (for tools that send logs, not
+// metrics). The key is prefixed "log:" so a metric of the same name sent to
+// /v1/metrics can never match it.
+export const TOKEN_LOG_EVENTS = {
+  'log:antigravity.gen_ai.usage': {
+    event: 'antigravity.gen_ai.usage',
+    tool: 'antigravity',
+    typeAttr: '_type',
+    // Each count is one attribute on the record. gen_ai "input_tokens"
+    // includes cache reads and cache writes, so move those out of input.
+    // "output_tokens" already holds thinking + response tokens.
+    counts: {
+      input: 'gen_ai.usage.input_tokens',
+      output: 'gen_ai.usage.output_tokens',
+      cache_read: 'gen_ai.usage.cache_read.input_tokens',
+      cache_creation: 'gen_ai.usage.cache_creation.input_tokens',
+    },
+    fields: {
+      input: { input: 1 },
+      output: { output: 1 },
+      cache_read: { cache_read: 1, input: -1 },
+      cache_creation: { cache_write: 1, input: -1 },
+    },
+  },
+};
+const SPECS = { ...TOKEN_METRICS, ...TOKEN_LOG_EVENTS };
+const LOG_EVENT_BY_NAME = Object.fromEntries(Object.entries(TOKEN_LOG_EVENTS).map(([k, v]) => [v.event, k]));
 
 export const TEMPORALITY_DELTA = 1;
 export const TEMPORALITY_CUMULATIVE = 2;
@@ -75,6 +115,38 @@ export function decodeJson(obj) {
           else value = Number(p.sum);
           out.push({ metric: m.name, kind, temporality, resource, attrs: attrsToMap(p.attributes),
             start: normNs(p.startTimeUnixNano), time: normNs(p.timeUnixNano), value });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// ---- Logs, JSON (OTLP/HTTP JSON encoding) ----
+// Each token log record becomes one delta point per count. The record time is
+// the point time, so a replayed export (same attributes, same time) hashes to
+// the same stream and point and is counted once.
+export function decodeLogsJson(obj) {
+  const out = [];
+  for (const rl of obj?.resourceLogs ?? []) {
+    const resource = attrsToMap(rl?.resource?.attributes);
+    for (const sl of rl?.scopeLogs ?? []) {
+      for (const lr of sl?.logRecords ?? []) {
+        if (!lr) continue;
+        const attrs = attrsToMap(lr.attributes);
+        const name = attrs['event.name'] || (typeof lr.eventName === 'string' ? lr.eventName : '') || anyValueToString(lr.body);
+        const key = LOG_EVENT_BY_NAME[name];
+        if (!key) continue;
+        const spec = TOKEN_LOG_EVENTS[key];
+        const t = lr.timeUnixNano && String(lr.timeUnixNano) !== '0' ? lr.timeUnixNano : lr.observedTimeUnixNano;
+        const time = normNs(t);
+        if (time === null || /^0+$/.test(time)) continue;
+        for (const [type, attrName] of Object.entries(spec.counts)) {
+          if (!(attrName in attrs)) continue;
+          const value = Number(attrs[attrName]);
+          if (!Number.isSafeInteger(value) || value <= 0) continue;
+          out.push({ metric: key, kind: 'sum', temporality: TEMPORALITY_DELTA, resource,
+            attrs: { ...attrs, [spec.typeAttr]: type }, start: normNs(0), time, value });
         }
       }
     }
@@ -222,7 +294,7 @@ export function decodeProtobuf(buf) {
 export async function toContributions(rawPoints, handle) {
   const out = [];
   for (const p of rawPoints) {
-    const spec = TOKEN_METRICS[p.metric];
+    const spec = SPECS[p.metric];
     if (!spec) continue;
     const type = p.attrs[spec.typeAttr];
     const fieldMap = spec.fields[type];
