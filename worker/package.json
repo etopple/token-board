@@ -9,6 +9,7 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "4.171.0"
+    "cf": "1.0.0",
+    "wrangler": "4.172.0"
   }
 }
