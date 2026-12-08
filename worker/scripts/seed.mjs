@@ -1,5 +1,5 @@
 // Prints SQL that fills a LOCAL database with made-up people and usage.
-// Use it only with `wrangler d1 execute DB --local`. Never run it on the live board.
+// Use it only through `npm run seed:local`. Never run it on the live board.
 const people = [
   ['maple', '#f5c451'], ['quill', '#6ea8ff'], ['juniper', '#9b7bff'], ['pixel', '#4fd1a5'],
   ['otter', '#ff8a65'], ['nova', '#e57bd9'], ['basil', '#7fd3ff'],

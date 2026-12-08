@@ -228,19 +228,29 @@ and the mistakes, and that is all they are for.
 You need a Cloudflare account and Node.js 22. The board is one Cloudflare
 Worker with one D1 database.
 
+The Worker uses the Cloudflare CLI, `cf`. Its settings are in
+`worker/cloudflare.config.ts`. The deploy workflow below is the recommended way
+to deploy. To deploy by hand from your own machine:
+
 ```sh
 cd worker
 npm ci
-npx wrangler login
-npx wrangler d1 create token-board          # copy the database_id it prints
-# put that id in wrangler.toml (database_id)
-npx wrangler d1 migrations apply DB --remote
-npx wrangler secret put ADMIN_SECRET        # a long random value; keep it private
-npx wrangler deploy
+npx cf auth login
+npx cf d1 create --name token-board                # note the "uuid" it prints
+export D1_DATABASE_ID=<that uuid>
+npx cf d1 migrations apply "$D1_DATABASE_ID" --dir migrations
+npx cf build
+npx cf deploy --prebuilt
+npx cf workers secrets update ADMIN_SECRET --worker token-board --type secret_text --text '<a long random value>'
 ```
 
-Optional settings are in `wrangler.toml` under `[vars]`: `REPO_URL` (a link in
-the page footer) and the ceilings.
+`cf d1 migrations apply` changes the remote database unless you add `--local`.
+
+Optional settings are in `worker/cloudflare.config.ts` under `env`: `REPO_URL`
+(a link in the page footer) and the ceilings.
+
+To try it locally: `npm run migrate:local`, `npm run seed:local` (made-up
+data), then `npm run dev`.
 
 ### Deploy from GitHub
 
