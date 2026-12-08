@@ -14,3 +14,23 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  build:
+    # Builds the Worker and runs every deploy check without an upload.
+    # It needs no secrets: CLOUDFLARE_ACCOUNT_ID and D1_DATABASE_ID are unset,
+    # so the build uses the placeholder database id.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx --no-install cf build
+      - run: npx --no-install cf deploy --prebuilt --dry-run
+      - name: Local migrations apply cleanly
+        run: npm run migrate:local

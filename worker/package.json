@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "migrate:local": "wrangler d1 migrations apply DB --local",
-    "seed:local": "node scripts/seed.mjs > .seed.sql && wrangler d1 execute DB --local --file .seed.sql",
-    "deploy": "wrangler deploy"
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf build && cf deploy --prebuilt",
+    "migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir migrations",
+    "seed:local": "node scripts/seed-local.mjs"
   },
   "devDependencies": {
-    "wrangler": "4.171.0"
+    "cf": "1.0.0",
+    "wrangler": "4.172.0"
   }
 }
